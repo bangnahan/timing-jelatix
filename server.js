@@ -41,6 +41,10 @@ function makeStore() {
       CREATE TABLE IF NOT EXISTS gun (id TEXT PRIMARY KEY, ts INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS participants (bib TEXT PRIMARY KEY, name TEXT, category TEXT, gender TEXT);`);
+    // kolom kode tiket (ditambahkan belakangan; database lama di-upgrade otomatis)
+    if (!db.prepare('PRAGMA table_info(participants)').all().some((c) => c.name === 'ticket')) {
+      db.exec('ALTER TABLE participants ADD COLUMN ticket TEXT');
+    }
     const plain = (rows) => rows.map((r) => Object.assign({}, r));
     const sel = {};
     for (const t of ['taps', 'scans', 'gun']) sel[t] = db.prepare(`SELECT updated_at, deleted FROM ${t} WHERE id = ?`);
@@ -49,7 +53,7 @@ function makeStore() {
       scans: db.prepare('REPLACE INTO scans (id, device, bib, ts, seq, deleted, updated_at) VALUES (?,?,?,?,?,?,?)'),
       gun: db.prepare('REPLACE INTO gun (id, ts, deleted, updated_at) VALUES (?,?,?,?)'),
     };
-    const putP = db.prepare('REPLACE INTO participants (bib, name, category, gender) VALUES (?,?,?,?)');
+    const putP = db.prepare('REPLACE INTO participants (bib, name, category, gender, ticket) VALUES (?,?,?,?,?)');
     return {
       engine: 'sqlite',
       all() {
@@ -68,7 +72,7 @@ function makeStore() {
       },
       setParticipants(rows, replace) {
         if (replace) db.exec('DELETE FROM participants');
-        for (const p of rows) putP.run(p.bib, p.name, p.category, p.gender);
+        for (const p of rows) putP.run(p.bib, p.name, p.category, p.gender, p.ticket);
       },
       clear(alsoParticipants) {
         db.exec('DELETE FROM taps; DELETE FROM scans; DELETE FROM gun;');
@@ -120,7 +124,7 @@ function upsert(r) {
   if (table === 'taps') store.save(table, { id, device: str(r.device, 64), ts, deleted: del, updated_at: upd });
   else if (table === 'scans') {
     const seq = Number.isFinite(Number(r.seq)) ? Number(r.seq) : ts;
-    store.save(table, { id, device: str(r.device, 64), bib: str(r.bib, 32), ts, seq, deleted: del, updated_at: upd });
+    store.save(table, { id, device: str(r.device, 64), bib: str(r.bib, 64), ts, seq, deleted: del, updated_at: upd });
   } else store.save(table, { id, ts: Number.isFinite(ts) ? ts : null, deleted: del, updated_at: upd });
   return true;
 }
@@ -161,7 +165,7 @@ async function api(req, res, a) {
   }
   if (a === 'participants') {
     const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 20000)
-      .map((p) => ({ bib: str(p.bib, 32), name: str(p.name, 120), category: str(p.category, 60), gender: str(p.gender, 20) }))
+      .map((p) => ({ bib: str(p.bib, 32), name: str(p.name, 120), category: str(p.category, 60), gender: str(p.gender, 20), ticket: str(p.ticket, 64) }))
       .filter((p) => p.bib);
     store.tx(() => store.setParticipants(rows, !!b.replace));
     return send(res, 200, Object.assign(state(), { imported: rows.length }));

@@ -24,7 +24,7 @@ const S = {
   online: null, lastSync: LS.get('rt_lastsync', 0), pinBad: false, syncing: false,
   corrMode: false, catFilter: '',
 };
-let pmap = {};
+let pmap = {}, tmap = {};
 
 function saveDb() { LS.set('rt_db', S.db); }
 window.addEventListener('storage', (e) => {          // tab lain di HP yang sama mengubah data
@@ -47,12 +47,16 @@ function addClockSample(serverTime, t0, t1) {
 }
 
 // ---------- Data ----------
+const normTicket = (x) => String(x == null ? '' : x).trim().toUpperCase();
 const normBib = (b) => String(b == null ? '' : b).trim().toUpperCase().replace(/^0+(?=\w)/, '');
 function setParticipants(list) {
   S.participants = list || [];
   LS.set('rt_participants', S.participants);
-  pmap = {};
-  for (const p of S.participants) pmap[normBib(p.bib)] = p;
+  pmap = {}; tmap = {};
+  for (const p of S.participants) {
+    pmap[normBib(p.bib)] = p;
+    if (p.ticket) tmap[normTicket(p.ticket)] = p;
+  }
 }
 setParticipants(S.participants);
 
@@ -79,7 +83,7 @@ function addTap(ts) {
 }
 function addScan(bib, seq) {
   const now = t();
-  const r = { kind: 'scan', id: uid(), device: S.device, bib: String(bib).trim().slice(0, 32), ts: now, seq: seq == null ? now : seq, deleted: 0 };
+  const r = { kind: 'scan', id: uid(), device: S.device, bib: String(bib).trim().slice(0, 64), ts: now, seq: seq == null ? now : seq, deleted: 0 };
   putRec(r);
   return r;
 }
@@ -95,7 +99,7 @@ function results() {
   for (let i = 0; i < Math.max(T.length, B.length); i++) {
     const tap = T[i] || null, scan = B[i] || null;
     const p = scan ? pmap[normBib(scan.bib)] : null;
-    const row = { pos: i + 1, tap, scan, bib: scan ? scan.bib : '', p, time: tap && g ? tap.ts - g : null, notes: [] };
+    const row = { pos: i + 1, tap, scan, bib: scan ? (p ? p.bib : scan.bib) : '', p, time: tap && g ? tap.ts - g : null, notes: [] };
     if (!tap) row.notes.push('tanpa waktu');
     if (!scan) row.notes.push('tanpa bib');
     if (scan && counts[normBib(scan.bib)] > 1) row.notes.push('bib dobel');
@@ -400,23 +404,28 @@ function updateLists(r) {
 let camStream = null, camLoop = null, detector = null, lastCode = '', lastCodeAt = 0;
 let canvas = null, ctx2d = null;
 
+// Isi QR bisa berupa nomor bib, kode tiket peserta, atau teks/URL yang memuat salah satunya.
+// Hasil: { bib, p } dengan p = data peserta kalau cocok, atau null.
 function parseBib(text) {
   text = String(text).trim();
-  if (pmap[normBib(text)]) return text;
-  const nums = text.match(/\d+/g);
-  if (!nums) return text.slice(0, 32);
-  for (const n of nums) if (pmap[normBib(n)]) return n;
-  return nums[nums.length - 1];
+  let p = pmap[normBib(text)] || tmap[normTicket(text)];
+  if (p) return { bib: p.bib, p };
+  const up = normTicket(text);
+  for (const tok of up.split(/[^A-Z0-9-]+/)) { if (tmap[tok]) return { bib: tmap[tok].bib, p: tmap[tok] }; }
+  for (const k of Object.keys(tmap)) { if (k.length >= 4 && up.includes(k)) return { bib: tmap[k].bib, p: tmap[k] }; }
+  for (const tok of up.split(/[^A-Z0-9]+/)) { if (/^\d+$/.test(tok) && pmap[normBib(tok)]) return { bib: pmap[normBib(tok)].bib, p: pmap[normBib(tok)] }; }
+  return { bib: text.slice(0, 64), p: null };   // tidak cocok: simpan teks lengkap, jangan dipotong
 }
 function recordScan(raw) {
-  const bib = parseBib(raw);
+  const { bib, p } = parseBib(raw);
   const dup = scans().some((s) => normBib(s.bib) === normBib(bib));
+  const unknown = !p && S.participants.length > 0;
   addScan(bib);
-  const p = pmap[normBib(bib)];
-  document.getElementById('lastBib').textContent = bib;
-  document.getElementById('lastName').textContent = (p ? p.name + (p.category ? ' · ' + p.category : '') : (S.participants.length ? 'Bib tidak ada di daftar peserta' : '')) +
+  document.getElementById('lastBib').textContent = bib.length > 12 ? bib.slice(0, 12) + '…' : bib;
+  document.getElementById('lastName').textContent = (p ? p.name + (p.category ? ' · ' + p.category : '') : (unknown ? 'TIDAK COCOK dengan daftar peserta: ' + bib : '')) +
     (dup ? ' · SUDAH PERNAH DISCAN' : '');
-  buzz(dup ? [80, 60, 80] : 60); beep(dup ? 300 : 1320);
+  buzz(dup || unknown ? [80, 60, 80] : 60); beep(dup || unknown ? 300 : 1320);
+  if (unknown) toast('QR/bib tidak dikenal. Cek di Hasil dan ubah bibnya kalau perlu.', 4000);
   const vw = document.getElementById('vw'); if (vw) { vw.classList.add('hit'); setTimeout(() => vw.classList.remove('hit'), 400); }
   if (dup) toast('Bib ' + bib + ' sudah pernah discan. Hapus kalau ini dobel.', 3500);
   updateLists('scan');
@@ -491,7 +500,7 @@ views.hasil = () => {
   document.getElementById('corr').onchange = (e) => { S.corrMode = e.target.checked; if (S.corrMode && !S.pin) toast('Isi PIN di Admin supaya koreksi terkirim.', 3000); render(); };
   V.querySelector('tbody').onclick = (e) => { const tr = e.target.closest('tr'); if (tr && S.corrMode) rowMenu(rows[+tr.dataset.i]); };
   const a1 = document.getElementById('addTapEnd'); if (a1) a1.onclick = () => insertTap(null);
-  const a2 = document.getElementById('addScanEnd'); if (a2) a2.onclick = () => { const b = prompt('Nomor bib:'); if (b && b.trim()) { addScan(b.trim()); render(); } };
+  const a2 = document.getElementById('addScanEnd'); if (a2) a2.onclick = () => { const b = prompt('Nomor bib:'); if (b && b.trim()) { addScan(parseBib(b).bib); render(); } };
 };
 
 function insertTap(beforeIdx) {
@@ -513,12 +522,12 @@ function insertTap(beforeIdx) {
 function rowMenu(r) {
   const i = r.pos - 1, B = scans();
   const acts = [];
-  if (r.scan) acts.push({ label: 'Ubah bib (' + r.scan.bib + ')', fn: () => { const b = prompt('Bib baru:', r.scan.bib); if (b && b.trim()) { putRec(Object.assign({}, r.scan, { bib: b.trim() })); render(); } } });
+  if (r.scan) acts.push({ label: 'Ubah bib (' + r.scan.bib + ')', fn: () => { const b = prompt('Bib baru (atau kode tiket):', r.scan.bib); if (b && b.trim()) { putRec(Object.assign({}, r.scan, { bib: parseBib(b).bib })); render(); } } });
   acts.push({ label: 'Sisipkan bib di atas baris ini', fn: () => {
     const b = prompt('Nomor bib yang terlewat:'); if (!b || !b.trim()) return;
     const cur = B[i], prev = B[i - 1];
     const seq = cur ? (prev ? (prev.seq + cur.seq) / 2 : cur.seq - 1000) : null;
-    addScan(b.trim(), seq); render();
+    addScan(parseBib(b).bib, seq); render();
   } });
   acts.push({ label: 'Sisipkan waktu di atas baris ini', fn: () => insertTap(r.tap ? i : null) });
   if (r.scan) acts.push({ label: 'Hapus bib ' + r.scan.bib + ' (bib di bawahnya naik)', cls: 'danger', fn: () => { if (confirm('Hapus scan bib ' + r.scan.bib + '?')) { delRec(r.scan.id); render(); } } });
@@ -534,15 +543,15 @@ function download(name, text, type) {
 }
 function exportCsv() {
   const rows = results();
-  const head = ['Posisi', 'Bib', 'Nama', 'Kategori', 'Gender', 'Posisi Kategori', 'Waktu', 'Waktu (detik)', 'Jam Finish', 'Catatan'];
-  const lines = [head.join(',')].concat(rows.map((r) => [r.pos, r.bib, r.p ? r.p.name : '', r.p ? r.p.category : '', r.p ? r.p.gender : '', r.catPos || '',
+  const head = ['Posisi', 'Bib', 'Kode Tiket', 'Nama', 'Kategori', 'Gender', 'Posisi Kategori', 'Waktu', 'Waktu (detik)', 'Jam Finish', 'Catatan'];
+  const lines = [head.join(',')].concat(rows.map((r) => [r.pos, r.bib, r.p ? r.p.ticket || '' : '', r.p ? r.p.name : '', r.p ? r.p.category : '', r.p ? r.p.gender : '', r.catPos || '',
     r.time == null ? '' : fmtDur(r.time), r.time == null ? '' : (r.time / 1000).toFixed(1), r.tap ? fmtClock(r.tap.ts, true) : '', r.notes.join('; ')].map(csvCell).join(',')));
   download('hasil-' + new Date().toISOString().slice(0, 10) + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv');
 }
 
 // ---------- Admin ----------
 function parseCsv(text) {
-  const lines = text.replace(/\r/g, '').split('\n').filter((l) => l.trim());
+  const lines = text.replace(/^\ufeff/, '').replace(/\r/g, '').split('\n').filter((l) => l.trim());
   if (!lines.length) return [];
   const sep = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : (lines[0].includes('\t') ? '\t' : ',');
   const split = (l) => { const out = []; let cur = '', q = false;
@@ -551,12 +560,20 @@ function parseCsv(text) {
       else if (c === '"') q = true; else if (c === sep) { out.push(cur); cur = ''; } else cur += c; }
     out.push(cur); return out.map((s) => s.trim()); };
   const rows = lines.map(split);
-  const h = rows[0].map((x) => x.toLowerCase());
-  const find = (names) => h.findIndex((x) => names.some((n) => x === n || x.includes(n)));
-  let ib = find(['bib', 'nomor', 'no']), iname = find(['nama', 'name']), icat = find(['kategori', 'category', 'kelas']), ig = find(['gender', 'jenis kelamin', 'jk', 'sex']);
+  const h = rows[0].map((x) => x.toLowerCase().trim());
+  const used = new Set();
+  // cari kolom: tiap pola dicoba berurutan, kolom yang sudah dipakai dilewati
+  const find = (tests) => { for (const t of tests) { const i = h.findIndex((x, k) => !used.has(k) && t(x)); if (i >= 0) { used.add(i); return i; } } return -1; };
+  const has = (w) => (x) => x.includes(w), is = (w) => (x) => x === w;
+  const it = find([has('tiket'), has('ticket'), has('kode'), has('code')]);
+  let ib = find([has('bib'), has('nomor dada'), is('nomor'), is('no'), is('no.')]);
+  let iname = find([has('nama'), has('name')]);
+  let icat = find([has('kategori'), has('category'), has('kelas')]);
+  let ig = find([has('gender'), has('jenis kelamin'), is('jk'), is('sex')]);
   let start = 1;
   if (ib < 0) { ib = 0; iname = 1; icat = 2; ig = 3; start = 0; }   // tanpa judul kolom: bib, nama, kategori, gender
-  return rows.slice(start).map((c) => ({ bib: c[ib] || '', name: iname >= 0 ? c[iname] || '' : '', category: icat >= 0 ? c[icat] || '' : '', gender: ig >= 0 ? c[ig] || '' : '' }))
+  const get = (c, i) => (i >= 0 ? c[i] || '' : '');
+  return rows.slice(start).map((c) => ({ bib: get(c, ib), ticket: get(c, it), name: get(c, iname), category: get(c, icat), gender: get(c, ig) }))
     .filter((p) => p.bib);
 }
 
@@ -571,9 +588,9 @@ views.admin = () => {
     '<li><span class="main">Belum terkirim</span>' + n + '</li>' +
     '<li><span class="main">Sinkron terakhir</span>' + (S.lastSync ? new Date(S.lastSync).toLocaleTimeString('id-ID') : 'belum pernah') + '</li>' +
     '<li><span class="main">Selisih jam HP vs server</span>' + (clockKnown() ? (off / 1000).toFixed(2) + ' detik (sudah dikoreksi)' : 'belum diukur') + '</li>' +
-    '<li><span class="main">Peserta terdaftar</span>' + S.participants.length + '</li></ul>' +
+    '<li><span class="main">Peserta terdaftar</span>' + S.participants.length + ' (kode tiket: ' + S.participants.filter((p) => p.ticket).length + ')</li></ul>' +
     '<div class="row"><button id="syncNow">Sinkron sekarang</button><button id="backup">Unduh backup HP ini</button></div>' +
-    '<h3>Daftar peserta (CSV)</h3><p class="muted">Kolom: bib, nama, kategori, gender. Bisa dari Excel/Google Sheets (Simpan sebagai CSV), atau tempel langsung di bawah.</p>' +
+    '<h3>Daftar peserta (CSV)</h3><p class="muted">Kolom: bib, kode tiket, nama, kategori, gender (kode tiket dipakai kalau QR bib berisi kode tiket). Bisa dari Excel/Google Sheets (Simpan sebagai CSV), atau tempel langsung di bawah.</p>' +
     '<input type="file" id="csvFile" accept=".csv,text/csv,text/plain">' +
     '<textarea id="csvText" placeholder="bib,nama,kategori,gender&#10;101,Budi Santoso,5K Umum,L"></textarea>' +
     '<div class="row"><button class="primary" id="pReplace">Ganti semua peserta</button><button id="pAdd">Tambah / perbarui</button></div>' +
@@ -595,7 +612,7 @@ views.admin = () => {
   const upload = async (replace) => {
     const rows = parseCsv(document.getElementById('csvText').value);
     if (!rows.length) return toast('Tidak ada data peserta terbaca');
-    if (!confirm((replace ? 'Ganti semua peserta dengan ' : 'Tambah/perbarui ') + rows.length + ' peserta? Contoh: ' + rows[0].bib + ' ' + rows[0].name)) return;
+    if (!confirm((replace ? 'Ganti semua peserta dengan ' : 'Tambah/perbarui ') + rows.length + ' peserta? Contoh: bib ' + rows[0].bib + (rows[0].ticket ? ', tiket ' + rows[0].ticket : '') + ', ' + rows[0].name)) return;
     try { const st = await api('participants', { rows, replace }); mergeServer(st); toast(st.imported + ' peserta tersimpan'); render(); }
     catch (e) { toast('Gagal: ' + e.message + (e.status ? '' : ' (perlu sinyal)'), 4000); }
   };

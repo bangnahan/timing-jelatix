@@ -55,6 +55,7 @@ Teknologi: Node.js 22+ tanpa paket tambahan (tidak perlu `npm install`). Databas
 ## Catatan
 
 - Kalau tap lebih banyak/sedikit dari scan, baris yang tidak berpasangan ditandai di *Hasil*. Perbaiki lewat *Mode koreksi*.
-- QR bib boleh berisi nomor saja (`101`) atau teks yang memuat nomor (`BIB-101`). Nomor 0104 dan 104 dianggap sama.
+- QR bib boleh berisi nomor bib (`017`), kode tiket peserta (`TKT-3K7G84`), atau teks/URL yang memuat salah satunya. Supaya kode tiket dikenali, upload daftar peserta dengan kolom kode tiket (judul kolom memuat kata "tiket", "ticket" atau "kode"). QR yang tidak cocok dengan peserta mana pun dicatat utuh dan ditandai.
+- Nomor bib 017 dan 17 dianggap sama, dan yang tampil mengikuti daftar peserta (017).
 - Backup otomatis dibuat di folder `data/` setiap kali reset.
 - `jsQR.js` (pembaca QR) berlisensi Apache-2.0, lihat `public/jsQR-LICENSE.txt`.

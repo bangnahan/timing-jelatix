@@ -1,4 +1,4 @@
-bib,nama,kategori,gender
-101,Budi Santoso,5K Umum,L
-102,Sari Wulandari,5K Umum,P
-103,Andi Pratama,10K Umum,L
+bib,kode tiket,nama,kategori,gender
+101,TKT-AAA111,Budi Santoso,5K Umum,L
+102,TKT-BBB222,Sari Wulandari,5K Umum,P
+103,TKT-CCC333,Andi Pratama,10K Umum,L
