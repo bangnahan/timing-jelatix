@@ -1,0 +1,6 @@
+{
+  "pin": "ganti-pin-ini",
+  "eventName": "Charity Run for Flores",
+  "port": 3000,
+  "dataDir": "./data"
+}

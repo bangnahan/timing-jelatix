@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>Timing Lomba</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="title" id="evName">Timing Lomba</div>
+  <div class="clock" id="clock">--:--</div>
+  <div class="sync" id="sync">…</div>
+</header>
+<main id="view"></main>
+<nav id="nav">
+  <a href="#start" data-v="start">Start</a>
+  <a href="#finish" data-v="finish">Finish</a>
+  <a href="#scan" data-v="scan">Scan</a>
+  <a href="#hasil" data-v="hasil">Hasil</a>
+  <a href="#admin" data-v="admin">Admin</a>
+</nav>
+<div id="sheet" class="sheet hidden"></div>
+<div id="toast" class="toast hidden"></div>
+<script src="jsQR.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
